@@ -1,0 +1,9 @@
+export interface ApiResponse<T> {
+  code: string
+  message: string
+  data: T
+  timestamp: string
+}
+
+export type Nullable<T> = T | null
+
