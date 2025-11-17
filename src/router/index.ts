@@ -4,6 +4,8 @@ import AppLayout from '@/layouts/AppLayout.vue'
 import LoginView from '@/views/auth/LoginView.vue'
 import DashboardView from '@/views/dashboard/DashboardView.vue'
 import UserManagementView from '@/views/users/UserManagementView.vue'
+import RoleManagementView from '@/views/roles/RoleManagementView.vue'
+import PermissionManagementView from '@/views/permissions/PermissionManagementView.vue'
 import { pinia, useAuthStore } from '@/stores'
 
 declare module 'vue-router' {
@@ -36,6 +38,16 @@ const router = createRouter({
           path: 'users',
           name: 'users',
           component: UserManagementView,
+        },
+        {
+          path: 'roles',
+          name: 'roles',
+          component: RoleManagementView,
+        },
+        {
+          path: 'permissions',
+          name: 'permissions',
+          component: PermissionManagementView,
         },
       ],
     },

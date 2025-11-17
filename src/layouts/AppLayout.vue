@@ -49,6 +49,12 @@ const handleLogout = async () => {
         <el-menu-item index="/users">
           <RouterLink to="/users">用户管理</RouterLink>
         </el-menu-item>
+        <el-menu-item index="/roles">
+          <RouterLink to="/roles">角色管理</RouterLink>
+        </el-menu-item>
+        <el-menu-item index="/permissions">
+          <RouterLink to="/permissions">权限管理</RouterLink>
+        </el-menu-item>
       </el-menu>
       <div class="layout__user">
         <div class="layout__user-info">

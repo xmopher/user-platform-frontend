@@ -4,18 +4,28 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'elem
 import dayjs from 'dayjs'
 
 import { activateUser, createUser, freezeUser, getUserById } from '@/api/users'
+import { getUserRoles, assignRoleToUser, removeRoleFromUser, getRoleList } from '@/api/roles'
 import { resolveErrorMessage, extractValidationMessages } from '@/utils/error-map'
 import type { CreateUserPayload, UserStatus, UserVO } from '@/types/user'
+import type { RoleVO } from '@/types/role'
+import { useAuthStore } from '@/stores'
 
 const queryForm = reactive({
   userId: '',
   username: '',
 })
 
+const authStore = useAuthStore()
+
 const loading = ref(false)
 const currentUser = ref<UserVO | null>(null)
 const errorMessage = ref('')
 const detailDrawerVisible = ref(false)
+const roleDialogVisible = ref(false)
+const userRoles = ref<RoleVO[]>([])
+const allRoles = ref<RoleVO[]>([])
+const selectedRoleId = ref('')
+const rolesLoading = ref(false)
 
 const hasResult = computed(() => !!currentUser.value)
 const statusTagType = computed(() => {
@@ -117,6 +127,75 @@ const confirmStatusChange = async (targetStatus: UserStatus) => {
     ElMessage.error(resolveErrorMessage(code, (error as Error)?.message))
   }
 }
+
+const openRoleDialog = async () => {
+  if (!currentUser.value) return
+  roleDialogVisible.value = true
+  selectedRoleId.value = ''
+  await Promise.all([fetchUserRoles(), fetchAllRoles()])
+}
+
+const fetchUserRoles = async () => {
+  if (!currentUser.value) return
+  rolesLoading.value = true
+  try {
+    userRoles.value = await getUserRoles(currentUser.value.id)
+  } catch (error) {
+    const code = (error as any)?.code ?? (error as any)?.response?.data?.code
+    ElMessage.error(resolveErrorMessage(code, (error as Error)?.message))
+  } finally {
+    rolesLoading.value = false
+  }
+}
+
+const fetchAllRoles = async () => {
+  try {
+    allRoles.value = await getRoleList(authStore.tenantId || undefined)
+  } catch (error) {
+    const code = (error as any)?.code ?? (error as any)?.response?.data?.code
+    ElMessage.error(resolveErrorMessage(code, (error as Error)?.message))
+  }
+}
+
+const handleAssignRole = async () => {
+  if (!currentUser.value || !selectedRoleId.value) {
+    ElMessage.warning('请选择要分配的角色')
+    return
+  }
+
+  try {
+    await assignRoleToUser({
+      userId: currentUser.value.id,
+      roleId: selectedRoleId.value,
+    })
+    ElMessage.success('分配成功')
+    selectedRoleId.value = ''
+    await fetchUserRoles()
+  } catch (error) {
+    const code = (error as any)?.code ?? (error as any)?.response?.data?.code
+    ElMessage.error(resolveErrorMessage(code, (error as Error)?.message))
+  }
+}
+
+const handleRemoveRole = async (roleId: string) => {
+  if (!currentUser.value) return
+  try {
+    await ElMessageBox.confirm('确认要移除该角色吗？', '操作确认', {
+      type: 'warning',
+    })
+    await removeRoleFromUser(currentUser.value.id, roleId)
+    ElMessage.success('移除成功')
+    await fetchUserRoles()
+  } catch (error: any) {
+    if (error === 'cancel') return
+    const code = error?.code ?? error?.response?.data?.code
+    ElMessage.error(resolveErrorMessage(code, error?.message || '移除失败'))
+  }
+}
+
+const isRoleAssigned = (roleId: string) => {
+  return userRoles.value.some((r) => r.id === roleId)
+}
 </script>
 
 <template>
@@ -171,6 +250,9 @@ const confirmStatusChange = async (targetStatus: UserStatus) => {
                 <div class="users__result-actions">
                   <el-button size="small" @click="detailDrawerVisible = true">
                     查看详情
+                  </el-button>
+                  <el-button size="small" type="info" @click="openRoleDialog">
+                    管理角色
                   </el-button>
                   <el-button
                     v-if="currentUser?.status !== 'ACTIVE'"
@@ -244,6 +326,55 @@ const confirmStatusChange = async (targetStatus: UserStatus) => {
       </el-descriptions>
       <el-empty v-else description="暂无数据" />
     </el-drawer>
+
+    <!-- 角色分配对话框 -->
+    <el-dialog
+      v-model="roleDialogVisible"
+      :title="`为用户「${currentUser?.displayName || currentUser?.username}」分配角色`"
+      width="600px"
+      :close-on-click-modal="false"
+    >
+      <div class="role-dialog">
+        <div class="role-dialog__assigned">
+          <h4>已分配角色</h4>
+          <div v-loading="rolesLoading">
+            <el-tag
+              v-for="role in userRoles"
+              :key="role.id"
+              closable
+              @close="handleRemoveRole(role.id)"
+              style="margin: 4px"
+            >
+              {{ role.roleName }} ({{ role.roleCode }})
+            </el-tag>
+            <el-empty v-if="!rolesLoading && userRoles.length === 0" description="暂无已分配角色" />
+          </div>
+        </div>
+        <el-divider />
+        <div class="role-dialog__assign">
+          <h4>分配新角色</h4>
+          <div style="display: flex; gap: 8px; align-items: center">
+            <el-select
+              v-model="selectedRoleId"
+              placeholder="选择角色"
+              filterable
+              style="flex: 1"
+            >
+              <el-option
+                v-for="role in allRoles.filter((r) => !isRoleAssigned(r.id))"
+                :key="role.id"
+                :label="`${role.roleName} (${role.roleCode})`"
+                :value="role.id"
+              />
+            </el-select>
+            <el-button type="primary" @click="handleAssignRole">分配</el-button>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="roleDialogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="createDialogVisible"
@@ -320,6 +451,23 @@ const confirmStatusChange = async (targetStatus: UserStatus) => {
 .users__result-actions {
   display: flex;
   gap: 8px;
+}
+
+.role-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.role-dialog__assigned h4,
+.role-dialog__assign h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.role-dialog__assigned {
+  min-height: 80px;
 }
 </style>
 
